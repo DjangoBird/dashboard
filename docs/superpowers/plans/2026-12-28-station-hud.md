@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, PyGObject (`Gtk 3.0`, `Gdk 3.0`, `WebKit2 4.1`), `psutil` (sole third-party Python dependency), `nvidia-smi` / Linux sysfs, `agy usage --json`, stdlib `http.server` + `urllib.request` + `unittest`, native HTML5/CSS3/SVG/ES6, XDG Autostart `.desktop`.
 
-**Spec:** [2026-12-28-station-hud-design.md](file:///home/django/dashboard/docs/superpowers/specs/2026-12-28-station-hud-design.md)
+**Spec:** [2026-12-28-station-hud-design.md](../specs/2026-12-28-station-hud-design.md)
 
 ## Global Constraints
 

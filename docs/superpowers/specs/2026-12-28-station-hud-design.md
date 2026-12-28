@@ -2,7 +2,7 @@
 
 **日期**：2026-12-28
 **状态**：已审批
-**参考基线**：[dashboard-implementation-manual.md](file:///home/django/dashboard/dashboard-implementation-manual.md)
+**参考基线**：[dashboard-implementation-manual.md](../../archive/dashboard-implementation-manual.md)
 
 ---
 
