@@ -75,6 +75,38 @@ class TestNetworkCollector(unittest.TestCase):
         self.assertEqual(extract_ip_from_text("当前 IP：198.51.100.25 来自于：..."), "198.51.100.25")
         self.assertIsNone(extract_ip_from_text("error page"))
 
+    def test_network_speed_clamps_on_interface_switch(self):
+        stats_seq = iter([
+            {"wlp0s20f3": SimpleNamespace(isup=True), "enp8s0": SimpleNamespace(isup=False)},
+            {"wlp0s20f3": SimpleNamespace(isup=False), "enp8s0": SimpleNamespace(isup=True)},
+        ])
+        counters_seq = iter([
+            {"wlp0s20f3": SimpleNamespace(bytes_recv=1000, bytes_sent=500), "enp8s0": SimpleNamespace(bytes_recv=900000, bytes_sent=500000)},
+            {"wlp0s20f3": SimpleNamespace(bytes_recv=1000, bytes_sent=500), "enp8s0": SimpleNamespace(bytes_recv=900500, bytes_sent=500200)},
+        ])
+        times = iter([10.0, 11.0])
+        collector = NetworkSpeedCollector(DEFAULT_CONFIG["network"]["exclude_interfaces"])
+        with patch("backend.collectors.network.psutil.net_if_stats", side_effect=lambda: next(stats_seq)), \
+             patch("backend.collectors.network.psutil.net_io_counters", side_effect=lambda pernic=True: next(counters_seq)), \
+             patch("backend.collectors.network.time.monotonic", side_effect=lambda: next(times)):
+            collector.collect_speed()
+            switched = collector.collect_speed()
+        self.assertEqual((switched["rx_bps"], switched["tx_bps"]), (0.0, 0.0))
+        self.assertEqual(switched["interface"], "enp8s0")
+
+    def test_collect_public_ips_redacts_proxy_credentials_in_logs(self):
+        with patch("backend.collectors.network._fetch_url_text", return_value="203.0.113.10"), \
+             self.assertLogs("backend.collectors.network", level="WARNING") as cm:
+            collect_public_ips(
+                direct_urls=["https://direct.example"],
+                proxy_urls=["https://proxy.example"],
+                proxy_url="socks5://alice:supersecret@127.0.0.1:7897",
+            )
+        joined = "\n".join(cm.output)
+        self.assertIn("socks5", joined)
+        self.assertNotIn("supersecret", joined)
+        self.assertNotIn("alice", joined)
+
     def test_collect_public_ips_fallback_and_unsupported_socks_degrades(self):
         def fake_fetch(url, timeout_s, opener):
             if "fail" in url:

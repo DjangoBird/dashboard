@@ -18,7 +18,7 @@ def _read_os_pretty_name() -> str:
 
 
 def _check_ssh_active() -> bool:
-    for unit in ("ssh", "sshd"):
+    for unit in ("ssh", "sshd", "ssh.socket"):
         try:
             proc = subprocess.run(
                 ["systemctl", "is-active", unit],

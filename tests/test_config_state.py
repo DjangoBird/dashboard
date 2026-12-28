@@ -30,6 +30,25 @@ class TestConfigAndState(unittest.TestCase):
             cfg = load_config(cfg_path)
             self.assertEqual(cfg["intervals"]["fast_s"], DEFAULT_CONFIG["intervals"]["fast_s"])
 
+    def test_load_config_sanitizes_null_sections_and_wrong_types(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg_path.write_text(json.dumps({
+                "intervals": {"fast_s": "abc", "quota_s": None},
+                "window": None,
+                "network": {"exclude_interfaces": "not-a-list", "ip_timeout_s": "bad"},
+                "gpu": {"power_ref_limit_w": "bad"},
+                "quota": {"providers": None},
+            }), encoding="utf-8")
+            cfg = load_config(cfg_path)
+            self.assertEqual(cfg["intervals"]["fast_s"], DEFAULT_CONFIG["intervals"]["fast_s"])
+            self.assertEqual(cfg["intervals"]["quota_s"], DEFAULT_CONFIG["intervals"]["quota_s"])
+            self.assertEqual(cfg["window"]["default_width"], 1120)
+            self.assertIsInstance(cfg["network"]["exclude_interfaces"], list)
+            self.assertEqual(cfg["network"]["ip_timeout_s"], DEFAULT_CONFIG["network"]["ip_timeout_s"])
+            self.assertIsNone(cfg["gpu"]["power_ref_limit_w"])
+            self.assertIsInstance(cfg["quota"]["providers"], list)
+
     def test_window_state_roundtrip_and_corrupt_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "window-state.json"

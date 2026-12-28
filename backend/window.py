@@ -26,7 +26,7 @@ def _get_live_monitors() -> list[MonitorRect]:
     monitors: list[MonitorRect] = []
     for idx in range(display.get_n_monitors()):
         mon = display.get_monitor(idx)
-        geo = mon.get_geometry()
+        geo = mon.get_workarea()
         monitors.append(MonitorRect(
             x=int(geo.x),
             y=int(geo.y),
@@ -95,7 +95,7 @@ class StationHudApp(Gtk.Application):
         )
 
         win = Gtk.ApplicationWindow(application=self, title="STATION HUD")
-        win.set_size_request(min_w, min_h)
+        win.set_size_request(min(min_w, geom.width), min(min_h, geom.height))
         win.set_default_size(geom.width, geom.height)
         win.move(geom.x, geom.y)
 
@@ -113,22 +113,32 @@ class StationHudApp(Gtk.Application):
         win.add(webview)
         win.connect("configure-event", self._on_configure)
         win.connect("delete-event", self._on_delete)
+        win.connect("destroy", self._on_destroy)
         win.show_all()
         self._window = win
 
-    def _on_configure(self, _win, _event) -> bool:
+    def _cancel_save_timer(self) -> None:
         if self._save_timer_id is not None:
             GLib.source_remove(self._save_timer_id)
+            self._save_timer_id = None
+
+    def _on_configure(self, _win, _event) -> bool:
+        self._cancel_save_timer()
         self._save_timer_id = GLib.timeout_add(500, self._flush_window_state)
         return False
 
     def _on_delete(self, _win, _event) -> bool:
+        self._cancel_save_timer()
         self._flush_window_state()
         return False
 
+    def _on_destroy(self, _win) -> None:
+        self._cancel_save_timer()
+        self._window = None
+
     def _flush_window_state(self) -> bool:
         self._save_timer_id = None
-        if self._window is None:
+        if self._window is None or not self._window.get_realized():
             return GLib.SOURCE_REMOVE
         try:
             x, y = self._window.get_position()
@@ -140,9 +150,7 @@ class StationHudApp(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def do_shutdown(self) -> None:
-        if self._save_timer_id is not None:
-            GLib.source_remove(self._save_timer_id)
-            self._save_timer_id = None
+        self._cancel_save_timer()
         self._flush_window_state()
         if self._server is not None:
             self._server.stop()

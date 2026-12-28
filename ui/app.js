@@ -126,7 +126,7 @@
 
       const name = document.createElement("span");
       name.className = "storage-name v";
-      name.textContent = `${d.label} (${d.mount})`;
+      name.textContent = d.label;
       name.title = d.mount;
 
       const bar = document.createElement("div");

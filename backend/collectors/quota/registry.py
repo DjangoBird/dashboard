@@ -19,18 +19,22 @@ class QuotaRegistry:
             ptype = entry.get("type")
             pid = str(entry.get("id") or ptype or "quota")
             name = str(entry.get("name") or pid.upper())
+            try:
+                timeout_s = max(1.0, float(entry.get("timeout_s", 10.0)))
+            except (TypeError, ValueError):
+                timeout_s = 10.0
             if ptype == "antigravity":
                 reg.register(AntigravityProvider(
                     provider_id=pid,
                     display_name=name,
                     binary=str(entry.get("binary", "agy")),
-                    timeout_s=float(entry.get("timeout_s", 10.0)),
+                    timeout_s=timeout_s,
                 ))
             elif ptype == "file" and entry.get("path"):
                 reg.register(FileQuotaProvider(pid, name, str(entry["path"])))
             elif ptype == "command" and isinstance(entry.get("command"), list) and entry["command"]:
                 reg.register(CommandQuotaProvider(
-                    pid, name, [str(c) for c in entry["command"]], float(entry.get("timeout_s", 10.0))
+                    pid, name, [str(c) for c in entry["command"]], timeout_s
                 ))
         return reg
 

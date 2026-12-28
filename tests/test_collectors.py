@@ -73,6 +73,16 @@ class TestHardwareCollectors(unittest.TestCase):
         self.assertEqual([d["mount"] for d in disks], ["/", "/media/django/新加卷"])
         self.assertEqual([d["label"] for d in disks], ["ROOT", "新加卷"])
 
+    def test_host_detects_ubuntu_ssh_socket_activation(self):
+        def fake_run(cmd, **_kwargs):
+            if cmd == ["systemctl", "is-active", "ssh.socket"]:
+                return SimpleNamespace(returncode=0, stdout="active\n")
+            return SimpleNamespace(returncode=3, stdout="inactive\n")
+
+        with patch("backend.collectors.host.subprocess.run", side_effect=fake_run), \
+             patch("backend.collectors.host.psutil.process_iter", return_value=[]):
+            self.assertTrue(collect_host_static()["ssh_active"])
+
     def test_live_host_memory_storage_smoke(self):
         host = collect_host_static()
         self.assertTrue(host["name"])

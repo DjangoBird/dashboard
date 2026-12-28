@@ -4,6 +4,7 @@ import logging
 import re
 import socket
 import time
+import urllib.parse
 import urllib.request
 
 import psutil
@@ -38,6 +39,7 @@ class NetworkSpeedCollector:
         self._prev_rx: int | None = None
         self._prev_tx: int | None = None
         self._prev_ts: float | None = None
+        self._prev_ifaces: tuple[str, ...] | None = None
 
     def _active_physical_ifaces(self) -> list[str]:
         try:
@@ -75,9 +77,15 @@ class NetworkSpeedCollector:
         tx_total = sum(counters[n].bytes_sent for n in active if n in counters)
         now = time.monotonic()
 
+        cur_ifaces = tuple(sorted(active))
         rx_bps = 0.0
         tx_bps = 0.0
-        if self._prev_ts is not None and self._prev_rx is not None and self._prev_tx is not None:
+        if (
+            self._prev_ts is not None
+            and self._prev_rx is not None
+            and self._prev_tx is not None
+            and self._prev_ifaces == cur_ifaces
+        ):
             dt = now - self._prev_ts
             if dt > 0:
                 drx = rx_total - self._prev_rx
@@ -88,6 +96,7 @@ class NetworkSpeedCollector:
         self._prev_rx = rx_total
         self._prev_tx = tx_total
         self._prev_ts = now
+        self._prev_ifaces = cur_ifaces
         return {"interface": iface, "rx_bps": rx_bps, "tx_bps": tx_bps}
 
 
@@ -124,7 +133,8 @@ def collect_public_ips(
                 urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
             )
         else:
-            _LOG.warning("Unsupported proxy_url scheme (expected http:// or https://): %s", proxy_url)
+            scheme = urllib.parse.urlsplit(proxy_url).scheme or "unknown"
+            _LOG.warning("Unsupported proxy_url scheme %r (expected http or https)", scheme)
 
     return {
         "direct_ip": _probe_urls(direct_urls, timeout_s, direct_opener),

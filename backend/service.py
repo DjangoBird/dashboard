@@ -47,7 +47,17 @@ class TelemetryService:
                 "rx_bps": 0.0,
                 "tx_bps": 0.0,
             },
-            "cpu": self._cpu.collect(),
+            "cpu": {
+                "model": self._cpu._model,
+                "cores": self._cpu._cores,
+                "threads": self._cpu._threads,
+                "percent": 0.0,
+                "temp_c": None,
+                "avg_1m": 0.0,
+                "peak_1m": 0.0,
+                "processes": 0,
+                "history_60s": [],
+            },
             "gpu": {
                 "available": False,
                 "model": None,
@@ -68,14 +78,17 @@ class TelemetryService:
         self._stop.clear()
         intervals = self._cfg.get("intervals", {})
         specs = [
-            ("hud-fast", self._poll_fast, float(intervals.get("fast_s", 1.0)), None),
-            ("hud-medium", self._poll_medium, float(intervals.get("medium_s", 10.0)), None),
-            ("hud-quota", self._poll_quota, float(intervals.get("quota_s", 60.0)), self._quota_wake),
-            ("hud-netip", self._poll_net_ip, float(intervals.get("net_ip_s", 300.0)), self._ip_wake),
+            ("hud-fast", self._poll_fast, float(intervals.get("fast_s", 1.0)), None, True),
+            ("hud-gpu", self._poll_gpu, float(intervals.get("fast_s", 1.0)), None, False),
+            ("hud-medium", self._poll_medium, float(intervals.get("medium_s", 10.0)), None, False),
+            ("hud-quota", self._poll_quota, float(intervals.get("quota_s", 60.0)), self._quota_wake, False),
+            ("hud-netip", self._poll_net_ip, float(intervals.get("net_ip_s", 300.0)), self._ip_wake, False),
         ]
         self._threads = [
-            threading.Thread(target=self._loop, args=(fn, interval, wake), name=name, daemon=True)
-            for name, fn, interval, wake in specs
+            threading.Thread(
+                target=self._loop, args=(fn, interval, wake, initial_delay), name=name, daemon=True
+            )
+            for name, fn, interval, wake, initial_delay in specs
         ]
         for t in self._threads:
             t.start()
@@ -104,7 +117,11 @@ class TelemetryService:
             snap["data_age_s"] = round(max(0.0, time.monotonic() - self._last_fast_mono), 1)
             return snap
 
-    def _loop(self, fn, interval_s: float, wake: threading.Event | None) -> None:
+    def _loop(self, fn, interval_s: float, wake: threading.Event | None, initial_delay: bool = False) -> None:
+        if initial_delay:
+            # Wait a brief slice so psutil.cpu_percent has a real interval instead of 0ms noise.
+            if self._stop.wait(timeout=min(0.1, max(0.02, interval_s))):
+                return
         while not self._stop.is_set():
             try:
                 fn()
@@ -118,10 +135,6 @@ class TelemetryService:
 
     def _poll_fast(self) -> None:
         cpu = self._cpu.collect()
-        gpu = collect_gpu()
-        ref_limit = self._cfg.get("gpu", {}).get("power_ref_limit_w")
-        if gpu.get("available") and gpu.get("power_limit_w") is None and ref_limit is not None:
-            gpu["power_limit_w"] = float(ref_limit)
         mem = collect_memory()
         speed = self._net.collect_speed()
         uptime_s = collect_uptime_s()
@@ -130,7 +143,6 @@ class TelemetryService:
         with self._lock:
             self._snapshot["timestamp"] = now_wall
             self._snapshot["cpu"] = cpu
-            self._snapshot["gpu"] = gpu
             self._snapshot["memory"] = mem
             self._snapshot["host"]["uptime_s"] = uptime_s
             self._snapshot["network"]["rx_bps"] = speed["rx_bps"]
@@ -138,6 +150,17 @@ class TelemetryService:
             if speed["interface"]:
                 self._snapshot["network"]["interface"] = speed["interface"]
             self._last_fast_mono = now_mono
+
+    def _poll_gpu(self) -> None:
+        gpu = collect_gpu()
+        ref_limit = self._cfg.get("gpu", {}).get("power_ref_limit_w")
+        if gpu.get("available") and gpu.get("power_limit_w") is None and ref_limit is not None:
+            try:
+                gpu["power_limit_w"] = float(ref_limit)
+            except (TypeError, ValueError):
+                pass
+        with self._lock:
+            self._snapshot["gpu"] = gpu
 
     def _poll_medium(self) -> None:
         host_static = collect_host_static()

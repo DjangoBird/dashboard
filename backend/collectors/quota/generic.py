@@ -1,8 +1,33 @@
 import json
+import math
 from pathlib import Path
 import subprocess
 
 from backend.collectors.quota.base import QuotaProvider, make_provider_snapshot
+
+
+def _validate_groups(data: object) -> list[dict]:
+    if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
+        raise ValueError("missing groups list")
+    normalized: list[dict] = []
+    for grp in data["groups"]:
+        if not isinstance(grp, dict) or not isinstance(grp.get("buckets"), list):
+            raise ValueError("invalid group entry")
+        buckets = []
+        for b in grp["buckets"]:
+            if not isinstance(b, dict):
+                raise ValueError("invalid bucket entry")
+            raw_pct = b.get("percent", 0.0)
+            num = float(raw_pct)
+            pct = round(max(0.0, min(100.0, num)), 1) if math.isfinite(num) else 0.0
+            buckets.append({
+                "window": str(b.get("window") or "custom"),
+                "label": str(b.get("label") or b.get("window") or "QUOTA"),
+                "percent": pct,
+                "reset_at": b.get("reset_at") if isinstance(b.get("reset_at"), str) else None,
+            })
+        normalized.append({"name": str(grp.get("name") or "POOL"), "buckets": buckets})
+    return normalized
 
 
 class FileQuotaProvider(QuotaProvider):
@@ -18,11 +43,8 @@ class FileQuotaProvider(QuotaProvider):
                 self.provider_id, self.display_name, source, "offline", [], error="file not found"
             )
         try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-            groups = data.get("groups") if isinstance(data, dict) else None
-            if not isinstance(groups, list):
-                raise ValueError("missing groups list")
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            groups = _validate_groups(json.loads(self._path.read_text(encoding="utf-8")))
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
             return make_provider_snapshot(
                 self.provider_id, self.display_name, source, "error", [], error=str(exc)
             )
@@ -52,11 +74,8 @@ class CommandQuotaProvider(QuotaProvider):
                 return make_provider_snapshot(
                     self.provider_id, self.display_name, source, "error", [], error=f"exit {proc.returncode}"
                 )
-            data = json.loads(proc.stdout)
-            groups = data.get("groups") if isinstance(data, dict) else None
-            if not isinstance(groups, list):
-                raise ValueError("missing groups list")
-        except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError) as exc:
+            groups = _validate_groups(json.loads(proc.stdout))
+        except (OSError, subprocess.SubprocessError, TypeError, ValueError, json.JSONDecodeError) as exc:
             return make_provider_snapshot(
                 self.provider_id, self.display_name, source, "error", [], error=str(exc)
             )

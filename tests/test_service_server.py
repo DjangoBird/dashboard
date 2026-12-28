@@ -27,19 +27,22 @@ class TestServiceAndServer(unittest.TestCase):
                 return [{"id": "antigravity", "name": "ANTIGRAVITY", "status": "ok", "groups": []}]
 
         reg = SlowRegistry()
-        with patch("backend.service.collect_gpu", return_value={"available": False, "model": None, "percent": None, "vram_used_mb": None, "vram_total_mb": None, "power_w": None, "power_limit_w": None, "temp_c": None}), \
+        with patch("backend.service.collect_gpu", side_effect=lambda: (time.sleep(0.35), {"available": False, "model": None, "percent": None, "vram_used_mb": None, "vram_total_mb": None, "power_w": None, "power_limit_w": None, "temp_c": None})[1]), \
              patch("backend.service.collect_public_ips", return_value={"direct_ip": "203.0.113.10", "proxy_ip": "198.51.100.25", "ip_updated_at": 1.0}):
             svc = TelemetryService(cfg, quota_registry=reg, refresh_debounce_s=3.0)
+            self.assertEqual(svc.get_snapshot()["cpu"]["history_60s"], [])
             t0 = time.monotonic()
             svc.start()
             try:
                 self.assertLess(time.monotonic() - t0, 0.2)
-                time.sleep(0.12)
+                time.sleep(0.28)
                 snap = svc.get_snapshot()
                 self.assertIn("cpu", snap)
                 self.assertIn("network", snap)
                 self.assertIn("quotas", snap)
-                self.assertLess(snap["data_age_s"], 1.5)
+                self.assertGreaterEqual(len(snap["cpu"]["history_60s"]), 2)
+                self.assertLess(snap["data_age_s"], 0.25)
+                self.assertEqual(reg.calls, 1)
             finally:
                 svc.stop()
 
@@ -58,14 +61,17 @@ class TestServiceAndServer(unittest.TestCase):
         reg = CountingRegistry()
         with patch("backend.service.collect_gpu", return_value={"available": False}), \
              patch("backend.service.collect_public_ips", return_value={"direct_ip": None, "proxy_ip": None, "ip_updated_at": 1.0}):
-            svc = TelemetryService(cfg, quota_registry=reg, refresh_debounce_s=3.0)
+            svc = TelemetryService(cfg, quota_registry=reg, refresh_debounce_s=0.15)
             svc.start()
             try:
-                time.sleep(0.1)
-                first = svc.trigger_refresh()
-                second = svc.trigger_refresh()
-                self.assertTrue(first)
-                self.assertFalse(second)
+                time.sleep(0.08)
+                before = reg.calls
+                self.assertTrue(svc.trigger_refresh())
+                self.assertFalse(svc.trigger_refresh())
+                time.sleep(0.06)
+                self.assertEqual(reg.calls, before + 1)
+                time.sleep(0.15)
+                self.assertTrue(svc.trigger_refresh())
             finally:
                 svc.stop()
 
@@ -99,8 +105,9 @@ class TestServiceAndServer(unittest.TestCase):
                 with urllib.request.urlopen(req) as r:
                     self.assertEqual(r.status, 202)
                 self.assertEqual(stub.refreshed, 1)
-                with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(f"{base_url}/../etc/passwd")
-                self.assertIn(ctx.exception.code, (400, 403, 404))
+                for bad_path in ("/../etc/passwd", "/%2e%2e/etc/passwd"):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(f"{base_url}{bad_path}")
+                    self.assertIn(ctx.exception.code, (400, 403, 404))
             finally:
                 srv.stop()

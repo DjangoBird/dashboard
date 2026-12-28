@@ -17,3 +17,6 @@ class TestUiContract(unittest.TestCase):
         self.assertIn("/api/snapshot", js)
         self.assertIn("/api/refresh", js)
         self.assertIn("reset_at", js)
+        self.assertIn("overflow-y: auto", css)
+        self.assertIn("@media (max-width: 980px)", css)
+        self.assertNotIn("${d.label} (${d.mount})", js)

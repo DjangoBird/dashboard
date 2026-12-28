@@ -103,6 +103,50 @@ class TestQuotaFramework(unittest.TestCase):
         self.assertEqual(snap["status"], "offline")
         self.assertEqual(snap["groups"], [])
 
+    def test_antigravity_handles_malformed_payload_and_nan_without_raising(self):
+        bad_payloads = [
+            json.dumps({"command": {"data": {"groups": "not-a-list"}}}),
+            json.dumps({"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [{"window": "5h", "remaining_fraction": float("nan")}]}]}}}),
+            json.dumps({"command": {"data": {"groups": ["not-a-dict"]}}}),
+        ]
+        provider = AntigravityProvider()
+        for raw in bad_payloads:
+            proc = SimpleNamespace(returncode=0, stdout=raw, stderr="")
+            with patch("backend.collectors.quota.antigravity.resolve_binary", return_value="/usr/bin/agy"), \
+                 patch("backend.collectors.quota.antigravity.subprocess.run", return_value=proc):
+                snap = provider.collect()
+            self.assertIn(snap["status"], ("ok", "error"))
+            for grp in snap["groups"]:
+                for b in grp["buckets"]:
+                    self.assertNotEqual(b["percent"], 100.0)
+
+    def test_antigravity_handles_nonzero_exit_and_timeout(self):
+        import subprocess
+        provider = AntigravityProvider()
+        with patch("backend.collectors.quota.antigravity.resolve_binary", return_value="/usr/bin/agy"), \
+             patch("backend.collectors.quota.antigravity.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout="", stderr="auth expired")):
+            snap = provider.collect()
+        self.assertEqual(snap["status"], "error")
+        self.assertIn("auth expired", snap["error"])
+
+        with patch("backend.collectors.quota.antigravity.resolve_binary", return_value="/usr/bin/agy"), \
+             patch("backend.collectors.quota.antigravity.subprocess.run", side_effect=subprocess.TimeoutExpired("agy", 10.0)):
+            snap2 = provider.collect()
+        self.assertEqual(snap2["status"], "error")
+
+    def test_command_provider_and_generic_validation(self):
+        from backend.collectors.quota.generic import CommandQuotaProvider
+        good = SimpleNamespace(returncode=0, stdout=json.dumps({"groups": [{"name": "G", "buckets": [{"window": "5h", "label": "5H", "percent": 42.0, "reset_at": None}]}]}), stderr="")
+        with patch("backend.collectors.quota.generic.subprocess.run", return_value=good):
+            snap = CommandQuotaProvider("cmd", "CMD", ["echo"]).collect()
+        self.assertEqual(snap["status"], "ok")
+        self.assertEqual(snap["groups"][0]["buckets"][0]["percent"], 42.0)
+
+        bad = SimpleNamespace(returncode=0, stdout=json.dumps({"groups": ["bad"]}), stderr="")
+        with patch("backend.collectors.quota.generic.subprocess.run", return_value=bad):
+            snap_bad = CommandQuotaProvider("cmd", "CMD", ["echo"]).collect()
+        self.assertEqual(snap_bad["status"], "error")
+
     def test_registry_supports_file_provider_and_custom_plugin(self):
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "quota.json"

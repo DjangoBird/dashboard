@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -70,6 +71,8 @@ class AntigravityProvider(QuotaProvider):
         try:
             payload = json.loads(proc.stdout)
             raw_groups = payload["command"]["data"]["groups"]
+            if not isinstance(raw_groups, list):
+                raise TypeError("groups must be a list")
         except (json.JSONDecodeError, KeyError, TypeError) as exc:
             return make_provider_snapshot(
                 self.provider_id, self.display_name, source, "error", [], error=f"parse error: {exc}"
@@ -77,22 +80,35 @@ class AntigravityProvider(QuotaProvider):
 
         groups: list[dict] = []
         for grp in raw_groups:
+            if not isinstance(grp, dict):
+                return make_provider_snapshot(
+                    self.provider_id, self.display_name, source, "error", [], error="parse error: invalid group entry"
+                )
             raw_name = str(grp.get("name", "")).strip()
             name = _GROUP_LABELS.get(raw_name.lower(), raw_name.upper() or "POOL")
+            raw_bucket_list = grp.get("buckets") or []
+            if not isinstance(raw_bucket_list, list):
+                return make_provider_snapshot(
+                    self.provider_id, self.display_name, source, "error", [], error="parse error: invalid buckets"
+                )
             raw_buckets = sorted(
-                grp.get("buckets") or [],
+                (b for b in raw_bucket_list if isinstance(b, dict)),
                 key=lambda b: _BUCKET_ORDER.get(str(b.get("window", "")).lower(), 99),
             )
             buckets = []
             for b in raw_buckets:
                 window = str(b.get("window", "")).lower()
                 frac = b.get("remaining_fraction")
-                pct = round(max(0.0, min(100.0, float(frac) * 100.0)), 1) if frac is not None else 0.0
+                try:
+                    num = float(frac) if frac is not None else 0.0
+                    pct = round(max(0.0, min(100.0, num * 100.0)), 1) if math.isfinite(num) else 0.0
+                except (TypeError, ValueError):
+                    pct = 0.0
                 buckets.append({
                     "window": window or "custom",
                     "label": _BUCKET_LABELS.get(window, window.upper() or "QUOTA"),
                     "percent": pct,
-                    "reset_at": b.get("reset_time") or None,
+                    "reset_at": b.get("reset_time") if isinstance(b.get("reset_time"), str) else None,
                 })
             groups.append({"name": name, "buckets": buckets})
         return make_provider_snapshot(self.provider_id, self.display_name, source, "ok", groups)
