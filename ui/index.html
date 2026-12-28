@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>STATION HUD</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="hud-grid">
+    <!-- Row 1: HOST | CPU MOD | GPU MOD -->
+    <section class="row-top">
+      <article class="card" id="card-host">
+        <header class="card-head">
+          <span class="card-title">HOST</span>
+          <span class="badge hidden" id="host-ssh">SSH</span>
+        </header>
+        <div class="host-identity">
+          <div class="host-name" id="host-name">--</div>
+          <div class="muted small" id="host-os">--</div>
+        </div>
+        <div class="kv-grid">
+          <div class="kv"><span class="k">UPTIME</span><span class="v" id="host-uptime">--</span></div>
+          <div class="kv"><span class="k">DATA AGE</span><span class="v" id="data-age">--</span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="net-block">
+          <div class="net-row"><span class="k">LAN</span><span class="v" id="net-lan">--</span></div>
+          <div class="net-row"><span class="k">PUB</span><span class="v" id="net-direct">--</span></div>
+          <div class="net-row">
+            <span class="k">EXIT</span>
+            <span class="v"><span id="net-proxy">--</span><span class="pill hidden" id="net-same">SAME</span></span>
+          </div>
+          <div class="net-speed">
+            <span class="speed-item"><span class="k">↓</span> <span class="v accent" id="net-rx">0 B/s</span></span>
+            <span class="speed-item"><span class="k">↑</span> <span class="v" id="net-tx">0 B/s</span></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card" id="card-cpu">
+        <header class="card-head">
+          <span class="card-title">CPU MOD</span>
+          <span class="muted small" id="cpu-spec">--</span>
+        </header>
+        <div class="mod-body">
+          <div class="ring-wrap">
+            <svg class="ring-svg" id="cpu-ring" viewBox="0 0 140 140"></svg>
+            <div class="ring-center">
+              <div class="ring-val" id="cpu-pct">0%</div>
+              <div class="ring-lbl">LOAD</div>
+            </div>
+          </div>
+          <div class="mod-stats">
+            <div class="stat-top">
+              <div class="metric-box">
+                <span class="k">PKG TEMP</span>
+                <span class="v big" id="cpu-temp">--</span>
+              </div>
+              <div class="metric-box right">
+                <span class="k">PROCS</span>
+                <span class="v big" id="cpu-procs">0</span>
+              </div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-label"><span class="k">1M AVG</span><span class="v" id="cpu-avg">0.0%</span></div>
+              <div class="led-bar" id="cpu-avg-bar" data-cells="20"></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-label"><span class="k">1M PEAK</span><span class="v" id="cpu-peak">0.0%</span></div>
+              <div class="led-bar" id="cpu-peak-bar" data-cells="20"></div>
+            </div>
+          </div>
+        </div>
+        <div class="spark-wrap">
+          <span class="k small">60S TREND</span>
+          <svg class="spark-svg" viewBox="0 0 240 28" preserveAspectRatio="none">
+            <polyline id="cpu-spark" fill="none" stroke="#E6B86A" stroke-width="1.6" points="" />
+          </svg>
+        </div>
+      </article>
+
+      <article class="card" id="card-gpu">
+        <header class="card-head">
+          <span class="card-title">GPU MOD</span>
+          <span class="muted small truncate" id="gpu-model">--</span>
+        </header>
+        <div class="mod-body" id="gpu-content">
+          <div class="ring-wrap">
+            <svg class="ring-svg" id="gpu-ring" viewBox="0 0 140 140"></svg>
+            <div class="ring-center">
+              <div class="ring-val" id="gpu-pct">0%</div>
+              <div class="ring-lbl">UTIL</div>
+            </div>
+          </div>
+          <div class="mod-stats">
+            <div class="stat-top">
+              <div class="metric-box">
+                <span class="k">CORE TEMP</span>
+                <span class="v big" id="gpu-temp">--</span>
+              </div>
+              <div class="metric-box right">
+                <span class="k">POWER</span>
+                <span class="v big" id="gpu-power">--</span>
+              </div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-label"><span class="k">VRAM</span><span class="v" id="gpu-vram-txt">--</span></div>
+              <div class="led-bar" id="gpu-vram-bar" data-cells="20"></div>
+            </div>
+            <div class="bar-group hidden" id="gpu-power-bar-wrap">
+              <div class="bar-label"><span class="k">PWR LIMIT</span><span class="v" id="gpu-power-limit">--</span></div>
+              <div class="led-bar" id="gpu-power-bar" data-cells="20"></div>
+            </div>
+          </div>
+        </div>
+        <div class="empty-state hidden" id="gpu-empty">NO GPU TELEMETRY</div>
+      </article>
+    </section>
+
+    <!-- Row 2: MEMORY + STORAGE -->
+    <section class="card row-mid">
+      <div class="mem-row" id="card-memory">
+        <span class="card-title">MEMORY</span>
+        <div class="led-bar wide" id="mem-bar" data-cells="36"></div>
+        <span class="v" id="mem-txt">--</span>
+        <span class="muted small" id="swap-txt">SWAP --</span>
+      </div>
+      <div class="divider"></div>
+      <div class="storage-wrap" id="card-storage">
+        <div class="storage-head">
+          <span class="card-title">STORAGE</span>
+          <span class="muted small">LOCAL MOUNTS</span>
+        </div>
+        <div class="storage-list" id="storage-list"></div>
+      </div>
+    </section>
+
+    <!-- Row 3: API QUOTA -->
+    <section class="card row-bot" id="card-quota">
+      <header class="card-head">
+        <div class="quota-title-wrap">
+          <span class="card-title">API QUOTA</span>
+          <span class="muted small" id="quota-meta">--</span>
+        </div>
+        <button class="btn-refresh" id="btn-refresh" type="button">REFRESH</button>
+      </header>
+      <div class="quota-providers" id="quota-providers"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
