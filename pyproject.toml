@@ -1,0 +1,6 @@
+[project]
+name = "station-hud"
+version = "0.1.0"
+description = "Linux-native local hardware and API quota HUD dashboard"
+requires-python = ">=3.10"
+dependencies = ["psutil>=5.9"]
